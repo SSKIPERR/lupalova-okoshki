@@ -2,8 +2,12 @@ name: Утренний вопрос про окошки
 
 on:
   schedule:
-    - cron: "0 6 * * *"   # 09:00 МСК (UTC+3, без перевода времени)
+    - cron: "47,56 5 * * *"   # Запускаем заранее; отправка только в 09:00 МСК
   workflow_dispatch: {}
+
+concurrency:
+  group: okoshki-morning
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -13,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
