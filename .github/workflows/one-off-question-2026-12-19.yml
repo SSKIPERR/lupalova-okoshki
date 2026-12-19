@@ -1,0 +1,67 @@
+name: Разовый вопрос про окошки 19 декабря
+on:
+  push:
+    branches: [ops/one-off-2026-12-19]
+    paths: [.github/workflows/one-off-question-2026-12-19.yml]
+permissions:
+  contents: write
+concurrency:
+  group: okoshki-morning
+  cancel-in-progress: false
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests
+      - name: Отправить один вопрос, если сегодня его не было
+        working-directory: scripts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import time
+          from pathlib import Path
+          import send_question as q
+
+          now = dt.datetime.now(q.MSK)
+          start = dt.datetime(2026, 12, 19, 10, 37, tzinfo=q.MSK)
+          expiry = dt.datetime(2026, 12, 19, 10, 55, tzinfo=q.MSK)
+          if not start <= now < expiry:
+              print("One-time window closed; nothing sent.")
+              raise SystemExit(0)
+          if q.already_asked_today(now):
+              print("Already sent today; no duplicate.")
+              raise SystemExit(0)
+          if dt.datetime.now(q.MSK) >= expiry:
+              raise SystemExit(0)
+          result = q.send_message(q.MESSAGE_TEXT).get("result", {})
+          message_id = result.get("message_id")
+          if not message_id:
+              raise RuntimeError("Telegram did not return a message ID")
+          sent_at = result.get("date")
+          state = {"ts": sent_at or time.time(), "telegram_sent_at": sent_at, "message_id": message_id}
+          Path(q.STATE_PATH).write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("Telegram acknowledged one-time question:", sent_at)
+          PY
+      - name: Сохранить отметку для сборщика
+        run: |
+          git add state/last_question.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "lupalova-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git commit -m "state: разовый вопрос отправлен"
+          for attempt in 1 2 3; do
+            git pull --rebase --quiet origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
