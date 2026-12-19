@@ -2,7 +2,10 @@ name: Утренний вопрос про окошки
 
 on:
   schedule:
-    - cron: "47,56 5 * * *"   # Запускаем заранее; отправка только в 09:00 МСК
+    # Три независимых старта до 09:00 МСК: очередь GitHub может задержать или пропустить запуск.
+    - cron: "31 5 * * *"   # 08:31 МСК
+    - cron: "42 5 * * *"   # 08:42 МСК
+    - cron: "53 5 * * *"   # 08:53 МСК
   workflow_dispatch: {}
 
 concurrency:
@@ -15,6 +18,7 @@ permissions:
 jobs:
   ask:
     runs-on: ubuntu-latest
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
+      - run: python -m pip install requests
       - name: Отправить вопрос в Telegram
         working-directory: scripts
         env:

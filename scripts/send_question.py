@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from telegram_api import send_message, CHAT_ID
+from telegram_api import send_message
 
 MESSAGE_TEXT = os.environ.get(
     "MORNING_MESSAGE",
@@ -15,6 +15,8 @@ STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sta
 
 # часовой пояс Москвы (UTC+3, без перевода времени) — по нему считаем «сегодня»
 MSK = datetime.timezone(datetime.timedelta(hours=3))
+PREPARE_AHEAD = datetime.timedelta(minutes=35)
+SEND_WINDOW = datetime.timedelta(minutes=1)
 
 
 def already_asked_today(now):
@@ -40,11 +42,11 @@ def already_asked_today(now):
 def main():
     now = datetime.datetime.now(MSK)
     target = now.replace(hour=9, minute=0, second=0, microsecond=0)
-    if target - datetime.timedelta(minutes=15) <= now < target:
+    if target - PREPARE_AHEAD <= now < target:
         time.sleep((target - now).total_seconds())
         now = datetime.datetime.now(MSK)
 
-    if not target <= now < target + datetime.timedelta(minutes=1):
+    if not target <= now < target + SEND_WINDOW:
         print("Не 09:00 по Москве — вопрос не отправляю.")
         return
 
@@ -52,12 +54,16 @@ def main():
         print("Вопрос уже отправлен сегодня — пропускаю (защита от дублей).")
         return
 
-    if datetime.datetime.now(MSK) >= target + datetime.timedelta(minutes=1):
+    if datetime.datetime.now(MSK) >= target + SEND_WINDOW:
         print("Минута отправки прошла — вопрос не отправляю.")
         return
     resp = send_message(MESSAGE_TEXT)
-    message_id = resp.get("result", {}).get("message_id")
-    state = {"ts": time.time(), "chat_id": CHAT_ID, "message_id": message_id}
+    result = resp.get("result", {})
+    message_id = result.get("message_id")
+    if not message_id:
+        raise RuntimeError("Telegram did not return a message ID")
+    sent_at = result.get("date")
+    state = {"ts": sent_at or time.time(), "telegram_sent_at": sent_at, "message_id": message_id}
     os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
     with open(STATE_PATH, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
