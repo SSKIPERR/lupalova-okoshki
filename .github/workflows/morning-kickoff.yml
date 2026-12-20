@@ -1,0 +1,43 @@
+name: Ранний резервный запуск окошек
+
+on:
+  push:
+    branches: [ops/morning-kickoff]
+    paths: [ops/morning-kickoff.txt]
+
+concurrency:
+  group: okoshki-morning
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests
+      - name: Отправить вопрос в Telegram
+        working-directory: scripts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python send_question.py
+      - name: Сохранить состояние
+        run: |
+          git config user.name "lupalova-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state/last_question.json
+          git diff --quiet --cached || git commit -m "state: вопрос отправлен"
+          for attempt in 1 2 3; do
+            git pull --rebase --quiet origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
